@@ -5,6 +5,9 @@ import json
 from rdflib import Graph, Namespace, URIRef, Literal
 from rdflib.namespace import RDF, RDFS
 from pymongo import MongoClient
+import ijson
+from uuid import uuid4
+from decimal import Decimal
 
 from utils.graph import graphs, HEO
 from utils.utils import slugify, snake_to_pascal
@@ -86,7 +89,14 @@ def readPersonData():
                 
                 subject_organization = HEO["organization-" + contact["organization"]["identifier"]]
                 graphs["roleAssignment"].add((subject_roleAssignment, HEO.atInstitution, subject_organization))
-                graphs["roleAssignment"].add((subject_roleAssignment, RDF.type, HEO[snake_to_pascal(contact["function"])]))
+                graphs["roleAssignment"].add((subject_roleAssignment, HEO.roleType, Literal(contact["function"])))
+
+                # check if a person is some kind of professor
+                if contact["function"] in ["professor", "honorary_professor", "adjunct_professor", "assistant_professor", "junior_professor", "retired_professor"]:
+                    graphs["roleAssignment"].add((subject_roleAssignment, RDF.type, HEO.Professor))
+                else:
+                    graphs["roleAssignment"].add((subject_roleAssignment, RDF.type, HEO.RoleAssignment))
+                # graphs["roleAssignment"].add((subject_roleAssignment, RDF.type, HEO[snake_to_pascal(contact["function"])]))
                 graphs["roleAssignment"].add((subject_roleAssignment, HEO.roleTitle, Literal(contact["functionLabel"]["de"], lang="de")))
                 graphs["roleAssignment"].add((subject_roleAssignment, HEO.roleTitle, Literal(contact["functionLabel"]["en"], lang="en")))
 
@@ -234,7 +244,8 @@ def readExamRegulationData():
 
             # process modules for each node
             for module in moduleAccount["children"]["modules"]:
-                subject_module = HEO["module-" + slugify(module["module_name"]["de"])]
+                # subject_module = HEO["module-" + slugify(module["module_name"]["de"])]
+                subject_module = HEO["module-" + str(module["module_nr"]) + "-"+ slugify(module["module_name"]["de"])]
                 graphs["module"].add((subject_module, RDF.type, HEO.Module))
                 graphs["module"].add((subject_module, HEO.moduleName, Literal(module["module_name"]["de"], lang="de")))
                 graphs["module"].add((subject_module, HEO.moduleName, Literal(module["module_name"]["en"], lang="en")))
@@ -279,12 +290,72 @@ def readExamRegulationData():
     graphs["module"].serialize(destination="data/ttl/edu_module.ttl", format="turtle")
 
 
+def readEventData():
+    # read person data in order to determine responsible persons
+    graph = Graph()
+    graph.parse("data/ttl/opendir_person.ttl", format="turtle")
+
+    with open('data/vz/educationEvents.json') as json_data:
+        for courseSpec in ijson.items(json_data, 'data.item'):
+            subject_courseSpec = HEO["courseSpec-" + courseSpec["identifier"]]
+            graphs["courseSpec"].add((subject_courseSpec, RDF.type, HEO.CourseSpec))
+            graphs["courseSpec"].add((subject_courseSpec, HEO.courseTitle, Literal(courseSpec["providerValues"]["event"]["title"])))
+            graphs["courseSpec"].add((subject_courseSpec, HEO.courseDescription, Literal(courseSpec["description"]["de"], lang="de")))
+            graphs["courseSpec"].add((subject_courseSpec, HEO.courseShortTitle, Literal(courseSpec["providerValues"]["event"]["shorttext"])))
+            graphs["courseSpec"].add((subject_courseSpec, HEO.courseType, Literal(courseSpec["providerValues"]["event"]["eventtype"]["de"], lang="de")))
+            graphs["courseSpec"].add((subject_courseSpec, HEO.courseFrequency, Literal(courseSpec["providerValues"]["event"]["frequency"]["de"], lang="de")))
+            graphs["courseSpec"].add((subject_courseSpec, HEO.effortSWS, Literal(courseSpec["providerValues"]["event"]["semester_hours_per_week"])))
+
+            # Add responsible Person
+            for person in courseSpec["providerValues"]["event_responsible"]:
+                firstname = Literal(person["firstname"])
+                surname = Literal(person["surname"])
+
+                for subject_person in graph.subjects(HEO.hasFirstName, firstname):
+                    if (subject_person, HEO.hasLastName, surname) in graph:
+                        graphs["courseSpec"].add((subject_courseSpec, HEO.hasResponsiblePerson, subject_person))
+
+            # Add courseOfferings
+            for offering in courseSpec["providerValues"]["courses"]:
+                subject_courseOffering = HEO[f"courseOffering-{uuid4().hex}"]
+                graphs["courseOffering"].add((subject_courseOffering, RDF.type, HEO.CourseOffering))
+                graphs["courseOffering"].add((subject_courseOffering, HEO.courseOfferingTitle, Literal(offering["title"]["de"], lang="de")))
+                graphs["courseOffering"].add((subject_courseOffering, HEO.courseOfferingShortTitle, Literal(offering["shorttext"])))
+                graphs["courseOffering"].add((subject_courseOffering, HEO.offeringOf, subject_courseSpec))
+
+
+
+                graphs["courseOffering"].add((subject_courseOffering, HEO.courseOfferingSWS, Literal(Decimal(offering["hours_per_week"])) if offering.get("hours_per_week") else Literal(Decimal(0))))
+                graphs["courseOffering"].add((subject_courseOffering, HEO.courseOfferingMaxAttendees, Literal(int(offering["attendee_maximum"])) if offering.get("attendee_maximum") else Literal(0)))
+                graphs["courseOffering"].add((subject_courseOffering, HEO.courseOfferingCanceled, Literal(bool(offering["cancelled"]))))
+                for language in offering["teaching_language"]:
+                    graphs["courseOffering"].add((subject_courseOffering, HEO.courseOfferingLanguage, Literal(language)))
+                graphs["courseOffering"].add((subject_courseOffering, HEO.courseOfferingContent, Literal(offering["contents"]["de"])))
+                graphs["courseOffering"].add((subject_courseOffering, HEO.courseOfferingLiterature, Literal(offering["literature"]["de"])))
+                graphs["courseOffering"].add((subject_courseOffering, HEO.heldIn, HEO[f"semester-{offering['semester']}"]))
+                graphs["courseOffering"].add((subject_courseOffering, HEO.courseOfferingCampoLink, Literal(offering["url"])))
+
+
+
+
+            # Add connection to module
+            for module in courseSpec["providerValues"]["modules"]:
+                if str(module.get("module_nr")).isdigit():
+                    subject_module = HEO["module-" + str(module["module_nr"]) + "-"+ slugify(module["module_name"])]
+                    # print(f"subject_module: {subject_module}")
+                    graphs["courseSpec"].add((subject_courseSpec, HEO.partOfModule, subject_module))
+
+    graphs["courseSpec"].serialize(destination="data/ttl/vz_courseSpec.ttl", format="turtle")
+    graphs["courseOffering"].serialize(destination="data/ttl/vz_courseOffering.ttl", format="turtle")
+
+
 def readOpendirData(path: Path) -> Graph:
     # readPersonData()
     # readOrganizationData()
     # readSubjectsData()
     # readDegreeData()
     # readCourseOfStudyData()
-    readExamRegulationData()
+    # readExamRegulationData()
+    readEventData()
     
 

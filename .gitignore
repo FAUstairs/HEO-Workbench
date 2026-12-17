@@ -6,3 +6,4 @@ frontend/dist
 __pycache__
 env
 backend/data
+backend/utils/data

@@ -42,9 +42,10 @@ def load_local_env() -> None:
 load_local_env()
 
 
-def fetch_fauapi_data(api: str, api_key: str, resource: str) -> dict:
+
+def fetch_fauapi_data(api: str, api_key: str, resource: str, version: str) -> dict:
     print(f"Fetching {resource} from {api} API...")
-    base_url = f"https://api.fau.de/pub/v1/{api}/{resource}"
+    base_url = f"https://api.fau.de/pub/{version}/{api}/{resource}"
     output_dir = Path(f"data/{api}/{resource}_pages")
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -125,15 +126,24 @@ API_KEY_EDU = os.environ["API_KEY_EDU"]
 RESOURCES_EDU = ["coursesOfStudy", "degrees", "subjectAreas", "subjects", "subjectShare", "commonDegrees", "commonSubjects", "commonUniversities", "commonCountries", "erTrees", "modules", "exams"]
 
 for resource in RESOURCES_EDU:
-    result = fetch_fauapi_data("edu", API_KEY_EDU, resource)    
+    result = fetch_fauapi_data("edu", API_KEY_EDU, resource, "v1")    
     with open(f"data/edu/{resource}.json", "w", encoding="utf-8") as f:
         json.dump(result, f, ensure_ascii=False, indent=2)
 
 
-API_KEY_FAUDIR = os.environ["API_KEY_FAUDIR"]
-RESOURCES_FAUDIR = ["persons", "organizations", "contacts"]
+# API_KEY_FAUDIR = os.environ["API_KEY_FAUDIR"]
+# RESOURCES_FAUDIR = ["persons", "organizations", "contacts"]
 
-for resource in RESOURCES_FAUDIR:
-    result = fetch_fauapi_data("opendir", API_KEY_FAUDIR, resource)    
-    with open(f"data/opendir/{resource}.json", "w", encoding="utf-8") as f:
-        json.dump(result, f, ensure_ascii=False, indent=2)
+# for resource in RESOURCES_FAUDIR:
+#     result = fetch_fauapi_data("opendir", API_KEY_FAUDIR, resource, "v1")    
+#     with open(f"data/opendir/{resource}.json", "w", encoding="utf-8") as f:
+#         json.dump(result, f, ensure_ascii=False, indent=2)
+
+
+# API_KEY_VZ = os.environ["API_KEY_VZ"]
+# RESOURCES_VZ = ["educationEvents"]
+
+# for resource in RESOURCES_VZ:
+#     result = fetch_fauapi_data("vz", API_KEY_VZ, resource, "v3")    
+#     with open(f"data/vz/{resource}.json", "w", encoding="utf-8") as f:
+#         json.dump(result, f, ensure_ascii=False, indent=2)

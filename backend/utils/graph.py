@@ -7,7 +7,7 @@ from rdflib.namespace import RDF, RDFS
 from pymongo import MongoClient
 
 
-HEO = Namespace("http://mathhub.info/heo#")
+HEO = Namespace("https://mathhub.info/heo#")
 
 
 graphs = {
